@@ -1,0 +1,6 @@
+build/
+.venv/
+*.o
+*.log
+__pycache__/
+results/results.csv
