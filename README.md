@@ -1,5 +1,9 @@
 # Optimized Matrix Multiply (GEMM) in C++
 
+**1.8 → 221.5 GFLOP/s, a 123× speedup, on an Apple M2** — the same ladder
+reproduced at 68× on a Windows/x86 laptop CPU too. See "What I optimized and
+by how much" below for the full numbers on both machines.
+
 A single-precision, row-major `C = A × B` built up in stages, each isolating **one**
 optimization so the speedup is attributable. Every neural network forward/backward
 pass is mostly GEMM, so this is the "hello world" of ML-compute performance — and a
