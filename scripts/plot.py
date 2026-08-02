@@ -45,6 +45,7 @@ def main():
     csv_path = sys.argv[1] if len(sys.argv) > 1 else "results/results_1024.csv"
     out_path = sys.argv[2] if len(sys.argv) > 2 else "results/gemm.png"
     subtitle = sys.argv[3] if len(sys.argv) > 3 else ""
+    platform = sys.argv[4] if len(sys.argv) > 4 else "Apple M2"
 
     names, gflops = [], []
     with open(csv_path) as f:
@@ -73,7 +74,7 @@ def main():
     def annotate(n, g):
         v = f"{g:,.0f}" if g >= 100 else f"{g:.1f}"
         if n == "numpy":
-            return f"{v}   NumPy -> Accelerate (Python)"
+            return f"{v}   NumPy -> its BLAS backend (Python)"
         if n == "blas":
             return f"{v}   same backend, called from C++"
         return f"{v}   ({g / base:.0f}x)"
@@ -90,15 +91,19 @@ def main():
     ax.tick_params(colors=MUTED)
     ax.grid(axis="x", color=GRID, linewidth=0.8, zorder=0)
 
-    # Legend (>=2 roles present) so color identity is never color-alone.
+    # Legend only lists roles actually present in this CSV -- e.g. a machine
+    # with no BLAS found (BLAS=no in the bench header) won't have a "blas"
+    # row, and the legend shouldn't claim a bar that isn't there.
     from matplotlib.patches import Patch
-    legend = [Patch(color=SERIES, label="our C++ kernels"),
-              Patch(color=NUMPY, label="NumPy (Python)"),
-              Patch(color=REF, label="Accelerate BLAS (C++)")]
+    legend = [Patch(color=SERIES, label="our C++ kernels")]
+    if "numpy" in names:
+        legend.append(Patch(color=NUMPY, label="NumPy (Python)"))
+    if "blas" in names:
+        legend.append(Patch(color=REF, label="reference BLAS (C++)"))
     ax.legend(handles=legend, loc="upper right", frameon=False, fontsize=9,
               labelcolor=INK_2)
 
-    fig.suptitle("GEMM on Apple M2 vs standard libraries - C = AxB (float32)",
+    fig.suptitle(f"GEMM on {platform} vs standard libraries - C = AxB (float32)",
                  x=0.02, ha="left", color=INK, fontsize=13, fontweight="bold")
     if subtitle:
         ax.set_title(subtitle, loc="left", color=INK_2, fontsize=10, pad=8)

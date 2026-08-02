@@ -29,6 +29,44 @@ the dedicated AMX matrix coprocessor, an unfair but honest ceiling).
 *(N=2048 gives the same shape: 15.8 → 66 → 231 GFLOP/s, NumPy 1093, Accelerate 1187.
 See `results/gemm_2048.png`.)*
 
+## Cross-platform: the same ladder on Windows / x86
+
+The portability claim below isn't just "it should compile" — the identical
+source was rebuilt with **MSVC** and rerun on a second, unrelated machine:
+**Intel Core i5-9300H (4 cores / 8 threads @ 2.4 GHz), Windows, AVX2/FMA, no
+BLAS found** (there's no Accelerate off macOS, and this box has no OpenBLAS
+installed — the `blas` bar is simply absent, exactly as the "Portability"
+section below says it should be).
+
+![GEMM benchmark, N=1024, Windows](results/gemm_1024_windows.png)
+
+| Stage | Kernel | GFLOP/s (N=1024) | Speedup vs naive |
+|---|---|---:|---:|
+| 0 | `naive` | 1.3 | 1× |
+| 1 | `tiled` | 4.9 | 4× |
+| 2 | `simd` | 12.1 | 9× |
+| 3a | `tiled+simd` | 30.5 | 23× |
+| 3b | `threaded` | **91.1** | **68×** |
+| ref | `numpy (Python)` | 197.9 | 152× |
+
+*(N=2048: 4.25 → 6.38 → 24.9 → **60.0** GFLOP/s threaded, NumPy 230.2 — `naive`
+is skipped at N=2048 by the harness itself, not a platform difference; see
+`results/results_2048_windows.csv` / `results/gemm_2048_windows.png`.)*
+
+**Same shape, different ceiling, one new lesson.** The optimization *order*
+and *relative* wins reproduce almost exactly (tiled beats naive, simd alone
+underperforms tiled at N=2048 too, register-blocking is the big jump,
+threading scales further) — that's the instinct transferring across
+architectures. What doesn't transfer 1:1 is the absolute numbers: this CPU's
+threaded stage (91 GFLOP/s) is weaker than the M2's (222), unsurprising for
+a 4-core laptop part with no AMX/matrix-coprocessor equivalent, four fewer
+cores, and a lower base clock than the M2's performance cluster — but the
+NumPy reference (198 GFLOP/s, backed by the `scipy-openblas` wheel) is only
+~2.2× our threaded kernel here, versus ~4.8× on the M2, because the M2's
+Accelerate BLAS is the more extreme outlier (AMX), not because this hand
+kernel closed the gap. Reproduce it: `cmake --build build --config Release`
+then `.\build\Release\gemm_bench.exe 1024 7 8 results\results_1024_windows.csv`.
+
 ## The two lessons in the numbers
 
 **1. Memory-bound vs compute-bound (stage 2 is deliberately a "failure").**
@@ -116,7 +154,10 @@ Builds and runs on **Apple Silicon / ARM (NEON)** and **x86 (AVX2/AVX/SSE)**, Li
 a scalar fallback for anything else. The BLAS reference bar uses Apple Accelerate on
 macOS, OpenBLAS elsewhere if found, and is simply omitted if no BLAS is present — the
 staged kernels always build. Detected ISA and BLAS availability are printed at
-startup.
+startup. **Verified, not just claimed:** built with clang/AppleClang (ARM NEON) on
+the M2 and with MSVC (x86 AVX2/FMA) on Windows, same source, no `#ifdef` changes
+needed beyond what's already in `gemm.hpp`/`CMakeLists.txt` — see "Cross-platform"
+above for the second machine's numbers.
 
 ## Stretch: a mini autograd framework on top of the GEMM
 
@@ -179,14 +220,20 @@ python3 -m venv .venv && ./.venv/bin/pip install matplotlib numpy
 
 ## Hardware used
 
-Apple M2, 8 cores (4 performance @ up to 3.5 GHz + 4 efficiency), 64 KB L1d / 4 MB
-L2 (perf cluster), Apple clang 14, `-O3 -mcpu=native`. Numbers are the median of 7
-runs.
+- **Apple M2**, 8 cores (4 performance @ up to 3.5 GHz + 4 efficiency), 64 KB L1d /
+  4 MB L2 (perf cluster), Apple clang 14, `-O3 -mcpu=native`.
+- **Intel Core i5-9300H** (Coffee Lake, 4 cores / 8 threads @ 2.4 GHz base),
+  Windows, MSVC 19.44, `/O2 /arch:AVX2` — the "Cross-platform" section above.
+
+Numbers are the median of 7 runs on both machines.
 
 ## Possible next steps
 
 - Tune `KC` / add an `NC` column block and pack the A/B panels (the last gap to BLAS
   on the SIMD path; AMX is out of reach without the matrix coprocessor).
-- Rent an x86 box to add the AVX-512 datapoint and note cross-ISA portability.
+- ~~Rent an x86 box to add the AVX-512 datapoint and note cross-ISA portability~~ —
+  done for AVX2/FMA (see "Cross-platform" above, Intel i5-9300H); the i5-9300H
+  (Coffee Lake) doesn't support AVX-512, so that specific instruction set is still
+  an open datapoint.
 - Give the autograd engine minibatching + an optimizer (Adam) and train on a real
   small dataset.
