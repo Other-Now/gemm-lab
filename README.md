@@ -57,18 +57,34 @@ section below says it should be).
 is skipped at N=2048 by the harness itself, not a platform difference; see
 `results/results_2048_windows.csv` / `results/gemm_2048_windows.png`.)*
 
-**Same shape, different ceiling, one new lesson.** The optimization *order*
-and *relative* wins reproduce almost exactly (tiled beats naive, simd alone
-underperforms tiled at N=2048 too, register-blocking is the big jump,
-threading scales further) — that's the instinct transferring across
-architectures. What doesn't transfer 1:1 is the absolute numbers: this CPU's
-threaded stage (91 GFLOP/s) is weaker than the M2's (222), unsurprising for
-a 4-core laptop part with no AMX/matrix-coprocessor equivalent, four fewer
-cores, and a lower base clock than the M2's performance cluster — but the
-NumPy reference (198 GFLOP/s, backed by the `scipy-openblas` wheel) is only
-~2.2× our threaded kernel here, versus ~4.8× on the M2, because the M2's
-Accelerate BLAS is the more extreme outlier (AMX), not because this hand
-kernel closed the gap. Reproduce it: `cmake --build build --config Release`
+**Same shape, one real divergence, and it's more interesting than a clean
+"it all reproduces" story.** Register-blocking is still the largest single
+jump and threading still scales further on both machines — that part of the
+instinct transfers. What does *not* transfer: on the M2, unblocked SIMD
+(`simd`) underperforms cache-blocked scalar (`tiled`) — the project's
+central memory-bound-vs-compute-bound lesson. On this box, `simd` beats
+`tiled` at **both** tested sizes — 12.1 vs 4.9 GFLOP/s at N=1024, and
+6.38 vs 4.25 at N=2048 (yes, that's the same 4.25 → 6.38 sequence quoted
+above; `tiled` is the lower number). Likely reason, not a proven one — this
+project has no cache-miss profiler wired in: the i5-9300H's core class has a
+standard 32 KB L1 data cache per core, versus a considerably larger per-core
+L1d on the M2's performance cores; `tiled`'s `BS=64` blocking assumes three
+64×64 float tiles (48 KB) fit in L1, which holds on the M2 but not on a
+32 KB L1d, so `tiled` likely never gets the cache-fit win it was built
+around on this chip. AVX2's 8-wide float lanes (vs NEON's 4-wide) also give
+unblocked `simd` a real, independent head start on this hardware. Net
+takeaway: the *reasoning* (fix data movement before reaching for faster
+arithmetic) is universal; a block size tuned for one machine's cache isn't
+automatically optimal on another's, and re-tuning `BS` per target is a
+natural next step this finding motivates. Separately, the absolute numbers
+don't transfer 1:1 either: this CPU's threaded stage (91 GFLOP/s) is weaker
+than the M2's (222), unsurprising for a 4-core laptop part with no
+AMX/matrix-coprocessor equivalent, four fewer cores, and a lower base clock
+than the M2's performance cluster — but the NumPy reference (198 GFLOP/s,
+backed by the `scipy-openblas` wheel) is only ~2.2× our threaded kernel
+here, versus ~4.8× on the M2, because the M2's Accelerate BLAS is the more
+extreme outlier (AMX), not because this hand kernel closed the gap.
+Reproduce it: `cmake --build build --config Release`
 then `.\build\Release\gemm_bench.exe 1024 7 8 results\results_1024_windows.csv`.
 
 ## The two lessons in the numbers
